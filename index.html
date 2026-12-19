@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VOID RUNNER</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#080b19;color:white;font-family:Arial;text-align:center}
+.game{max-width:340px;margin:auto;padding:8px}
+.stats{display:flex;justify-content:space-around;background:#17213b;padding:9px;border-radius:10px;font-size:13px}
+canvas{width:100%;height:auto;display:block;margin:8px auto;border-radius:10px;background:#090e22;touch-action:none}
+.panel{background:#17213b;padding:8px;border-radius:9px;margin:6px 0;font-size:12px}
+button{background:#174a72;color:white;border:1px solid #50cfff;padding:10px 20px;border-radius:9px;font-weight:bold}
+#status{font-size:12px;color:#55eaff}
+</style>
+</head>
+<body>
+<div class="game">
+<h2>🚀 VOID RUNNER</h2>
+
+<div class="stats">
+<div>PUAN<br><b id="score">0</b></div>
+<div>💎 <b id="gems">0</b></div>
+<div>CAN<br><b id="hp">❤️❤️❤️</b></div>
+</div>
+
+<canvas id="game" width="300" height="420"></canvas>
+
+<div class="panel">
+🛡️ Kalkan: <b id="timer">--</b><br>
+🏆 Rekor: <b id="best">0</b>
+</div>
+
+<div class="panel">
+50 Puan <span id="m50">🔒</span> |
+100 Puan <span id="m100">🔒</span> |
+500 Puan <span id="m500">🔒</span>
+</div>
+
+<p id="status">Her elmas +2 puan!</p>
+<button onclick="start()">▶ BAŞLA / YENİDEN OYNA</button>
+<p style="font-size:11px;color:#9eabc8">Gemiyi parmağınla sürükle veya ok tuşlarını kullan.</p>
+</div>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+const W=300,H=420;
+const $=id=>document.getElementById(id);
+
+let player={x:150,y:355};
+let objects=[],stars=[];
+let score=0,gems=0,hp=3,level=1;
+let shield=0,frames=0,running=false;
+let earned=[],effect=null,last=0,best=0;
+let audio=null;
+
+try{best=Number(localStorage.getItem("voidBest"))||0}catch(e){}
+$("best").textContent=best;
+
+function sound(freq,duration=.12,type="sine"){
+ try{
+  audio=audio||new(window.AudioContext||window.webkitAudioContext)();
+  if(audio.state==="suspended")audio.resume();
+  const o=audio.createOscillator();
+  const g=audio.createGain();
+  o.type=type;
+  o.frequency.value=freq;
+  g.gain.setValueAtTime(.07,audio.currentTime);
+  g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+duration);
+  o.connect(g);g.connect(audio.destination);
+  o.start();o.stop(audio.currentTime+duration);
+ }catch(e){}
+}
+
+function update(){
+ $("score").textContent=score;
+ $("gems").textContent=gems;
+ $("hp").textContent="❤️".repeat(hp)+"🖤".repeat(3-hp);
+ $("timer").textContent=shield>0?Math.ceil(shield/60)+" sn":"--";
+ [50,100,500].forEach(n=>{
+  $("m"+n).textContent=earned.includes(n)?"✅":"🔒";
+ });
+}
+
+function award(){
+ [50,100,500].forEach(n=>{
+  if(score>=n&&!earned.includes(n)){
+   earned.push(n);
+   shield=1200;
+   effect={n,time:120};
+   sound(500,.2);
+   setTimeout(()=>sound(850,.3),100);
+   $("status").textContent="✨ "+n+" PUAN! 20 SANİYELİK KALKAN!";
+  }
+ });
+}
+
+function reset(){
+ score=0;gems=0;hp=3;level=1;
+ shield=0;frames=0;earned=[];effect=null;
+ objects=[];
+ player.x=150;
+ stars=Array.from({length:60},()=>({
+  x:Math.random()*W,y:Math.random()*H,
+  s:Math.random()*2+1,v:.5+Math.random()*1.5
+ }));
+ update();draw();
+}
+
+function spawn(){
+ let r=Math.random();
+ let type=r<.70?"rock":r<.90?"gem":"enemy";
+ objects.push({
+  type,x:15+Math.random()*(W-30),y:-20,
+  r:type==="rock"?13:8,
+  v:2+Math.random()*1.4+level*.15
+ });
+}
+
+function draw(){
+ ctx.clearRect(0,0,W,H);
+ let bg=ctx.createLinearGradient(0,0,0,H);
+ bg.addColorStop(0,"#151c43");
+ bg.addColorStop(1,"#070b19");
+ ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+
+ stars.forEach(s=>{
+  ctx.fillStyle="#a9d8ff";
+  ctx.fillRect(s.x,s.y,s.s,s.s);
+ });
+
+ objects.forEach(o=>{
+  if(o.type==="gem"){
+   ctx.save();ctx.translate(o.x,o.y);ctx.rotate(Math.PI/4);
+   ctx.shadowBlur=15;ctx.shadowColor="#00eaff";
+   ctx.fillStyle="#42eaff";ctx.fillRect(-6,-6,12,12);
+   ctx.restore();
+  }else if(o.type==="rock"){
+   ctx.fillStyle="#8996ae";
+   ctx.beginPath();ctx.arc(o.x,o.y,o.r,0,7);ctx.fill();
+  }else{
+   ctx.fillStyle="#ff4d9b";
+   ctx.beginPath();ctx.moveTo(o.x,o.y-11);
+   ctx.lineTo(o.x+11,o.y+9);
+   ctx.lineTo(o.x-11,o.y+9);ctx.fill();
+  }
+ });
+
+ // KALKAN
+ if(shield>0){
+  let pulse=23+Math.sin(frames*.2)*5;
+  ctx.strokeStyle="#36edff";
+  ctx.lineWidth=3;
+  ctx.shadowBlur=20;
+  ctx.shadowColor="#36edff";
+  ctx.beginPath();
+  ctx.arc(player.x,player.y,pulse,0,7);
+  ctx.stroke();
+  ctx.shadowBlur=0;
+ }
+
+ // GEMİ
+ ctx.save();ctx.translate(player.x,player.y);
+ ctx.fillStyle="#36dfff";
+ ctx.shadowBlur=15;ctx.shadowColor="#36dfff";
+ ctx.beginPath();
+ ctx.moveTo(0,-18);ctx.lineTo(15,13);
+ ctx.lineTo(0,8);ctx.lineTo(-15,13);
+ ctx.closePath();ctx.fill();ctx.restore();
+
+ // ÖDÜL ANİMASYONU
+ if(effect){
+  let progress=1-effect.time/120;
+  let color=effect.n===50?"#35eaff":
+   effect.n===100?"#c56aff":"#ffd34e";
+  ctx.save();
+  ctx.globalAlpha=Math.max(0,effect.time/120);
+  ctx.strokeStyle=color;ctx.lineWidth=4;
+  ctx.shadowBlur=20;ctx.shadowColor=color;
+  ctx.beginPath();
+  ctx.arc(W/2,H/2,25+progress*100,0,7);
+  ctx.stroke();
+  ctx.fillStyle="rgba(5,10,30,.9)";
+  ctx.fillRect(15,165,270,75);
+  ctx.strokeRect(15,165,270,75);
+  ctx.textAlign="center";
+  ctx.fillStyle=color;
+  ctx.font="bold 23px Arial";
+  ctx.fillText(effect.n+" PUAN!",150,195);
+  ctx.fillStyle="white";
+  ctx.font="bold 13px Arial";
+  ctx.fillText("🛡️ 20 SANİYE KALKAN!",150,220);
+  ctx.restore();
+ }
+
+ if(!running){
+  ctx.fillStyle="rgba(0,0,20,.75)";
+  ctx.fillRect(0,0,W,H);
+  ctx.textAlign="center";
+  ctx.fillStyle="#43eaff";
+  ctx.font="bold 28px Arial";
+  ctx.fillText("VOID RUNNER",150,190);
+  ctx.fillStyle="white";
+  ctx.font="14px Arial";
+  ctx.fillText("UZAY MACERASI",150,220);
+ }
+}
+
+function finish(){
+ running=false;
+ $("status").textContent="💥 Oyun bitti! Skor: "+score;
+ sound(110,.3,"sawtooth");
+ if(score>best){
+  best=score;
+  try{localStorage.setItem("voidBest",best)}catch(e){}
+  $("best").textContent=best;
+ }
+}
+
+function loop(t){
+ if(!running)return;
+ let dt=Math.min((t-last)/16.67,2);
+ last=t;frames+=dt;
+
+ if(frames%28<dt)spawn();
+ level=1+Math.floor(score/30);
+
+ if(shield>0)shield=Math.max(0,shield-dt);
+ stars.forEach(s=>{
+  s.y+=(s.v+level*.1)*dt;
+  if(s.y>H){s.y=0;s.x=Math.random()*W}
+ });
+
+ objects.forEach(o=>{
+  o.y+=o.v*dt;
+  if(!o.dead&&Math.abs(o.x-player.x)<o.r+12&&Math.abs(o.y-player.y)<o.r+12){
+   o.dead=true;
+   if(o.type==="gem"){
+    gems++;score+=2;
+    sound(850,.09);
+    award();
+   }else if(shield<=0){
+    hp--;sound(130,.2,"sawtooth");
+    if(hp<=0){
+     update();finish();draw();return;
+    }
+   }
+  }
+ });
+
+ objects=objects.filter(o=>!o.dead&&o.y<H+20);
+ if(effect){
+  effect.time-=dt;
+  if(effect.time<=0)effect=null;
+ }
+ update();draw();
+ if(running)requestAnimationFrame(loop);
+}
+
+function start(){
+ if(running)return;
+ reset();
+ running=true;
+ last=performance.now();
+ $("status").textContent="💎 Her elmas +2 puan!";
+ sound(550,.15);
+ requestAnimationFrame(loop);
+}
+
+function move(e){
+ if(!running)return;
+ let r=canvas.getBoundingClientRect();
+ player.x=Math.max(15,Math.min(W-15,
+ (e.clientX-r.left)/r.width*W));
+}
+
+canvas.addEventListener("pointerdown",e=>{
+ canvas.setPointerCapture(e.pointerId);move(e);
+});
+canvas.addEventListener("pointermove",e=>{
+ if(e.buttons||e.pointerType==="touch")move(e);
+});
+
+document.addEventListener("keydown",e=>{
+ if(e.key==="ArrowLeft")player.x-=14;
+ if(e.key==="ArrowRight")player.x+=14;
+ player.x=Math.max(15,Math.min(W-15,player.x));
+});
+
+reset();
+</script>
+</body>
+</html>
